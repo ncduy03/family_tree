@@ -29,6 +29,8 @@ npm run db:push -- --force # (nếu cần) xoá dữ liệu trên Turso rồi ch
 ## 3. Deploy lên Vercel
 1. Vào https://vercel.com → **Add New… → Project** → **Import** repo `ncduy03/family_tree`.
 2. Giữ nguyên cấu hình (đã có `vercel.json`: build `client`, function `api/index.js`). Framework Preset: **Other**.
+   **Root Directory phải để TRỐNG (thư mục gốc repo)** — KHÔNG chọn `client` (lỗi thường gặp: `ENOENT .../client/server/package.json`).
+   Tắt hết các công tắc Override (Build / Output / Install Command) để dùng `vercel.json`.
 3. Mục **Environment Variables**, thêm:
 
 | Tên | Giá trị |
@@ -38,7 +40,9 @@ npm run db:push -- --force # (nếu cần) xoá dữ liệu trên Turso rồi ch
 | `JWT_SECRET` | chuỗi ngẫu nhiên dài (vd 64 ký tự) |
 | `ADMIN_USERNAME` | tên đăng nhập quản trị (chỉ dùng khi DB chưa có tài khoản nào) |
 | `ADMIN_PASSWORD` | mật khẩu quản trị (như trên) |
-| `NODE_ENV` | `production` |
+
+> Không cần đặt `NODE_ENV`. (Nếu đặt `NODE_ENV=production` cho cả bước Build, npm sẽ bỏ qua devDependencies như Vite —
+> `vercel.json` đã thêm `--include=dev` để tránh lỗi này.)
 
 4. **Deploy**. Xong sẽ có link dạng `https://family-tree-xxx.vercel.app`.
 5. Mỗi lần `git push` lên nhánh `main`, Vercel tự deploy lại.
