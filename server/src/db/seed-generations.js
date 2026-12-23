@@ -11,8 +11,8 @@
  * Chạy lại an toàn: nếu đã đủ số đời thì chỉ thực hiện bước đổi tên.
  * Số ngẫu nhiên có hạt giống cố định -> lần nào chạy trên cùng dữ liệu cũng ra cùng kết quả.
  */
-import { db, transaction } from './index.js';
-import { logAudit } from '../services/auditService.js';
+import { db, transaction } from './local-sync.js';
+import { logAuditSync as logAudit } from './local-sync.js';
 
 const TARGET = 20;
 const CLAN = 'Nguyễn Công';

@@ -13,9 +13,11 @@
     "seed": "npm --prefix server run seed",
     "seed:force": "npm --prefix server run seed:force",
     "seed:generations": "npm --prefix server run seed:generations",
-    "test": "npm --prefix server test"
+    "test": "npm --prefix server test",
+    "db:push": "npm --prefix server run db:push --"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
-  }
+  },
+  "type": "module"
 }

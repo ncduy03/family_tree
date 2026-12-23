@@ -5,7 +5,7 @@
  *                            bổ sung ngày giỗ, tên húy... cho các thành viên mẫu nếu đang để trống)
  *   npm run seed:force   -> XOÁ toàn bộ thành viên, sự kiện, bài viết, sổ quỹ rồi tạo lại
  */
-import { db, transaction } from './index.js';
+import { db, transaction } from './local-sync.js';
 
 const force = process.argv.includes('--force');
 const count = (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;

@@ -14,36 +14,36 @@ const router = Router();
 router.use(requireAdmin);
 
 // ---- Sao lưu ----
-router.get('/export', (_req, res) => {
+router.get('/export', async (_req, res) => {
   const date = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Disposition', `attachment; filename="gia-pha-${date}.json"`);
-  res.json(exportAll());
+  res.json(await exportAll());
 });
 
-router.post('/import', (req, res) => {
-  res.json({ data: importAll(req.body, req.user) });
+router.post('/import', async (req, res) => {
+  res.json({ data: await importAll(req.body, req.user) });
 });
 
 // ---- Tài khoản ----
-router.get('/users', (_req, res) => res.json({ data: listUsers() }));
-router.post('/users', (req, res) => res.status(201).json({ data: createUser(req.body, req.user) }));
-router.put('/users/:id', (req, res) => res.json({ data: updateUser(parseId(req.params.id), req.body, req.user) }));
-router.delete('/users/:id', (req, res) => {
-  deleteUser(parseId(req.params.id), req.user);
+router.get('/users', async (_req, res) => res.json({ data: await listUsers() }));
+router.post('/users', async (req, res) => res.status(201).json({ data: await createUser(req.body, req.user) }));
+router.put('/users/:id', async (req, res) => res.json({ data: await updateUser(parseId(req.params.id), req.body, req.user) }));
+router.delete('/users/:id', async (req, res) => {
+  await deleteUser(parseId(req.params.id), req.user);
   res.status(204).end();
 });
 
 // ---- Cài đặt ----
-router.put('/settings', (req, res) => res.json({ data: updateSettings(parseSettingsInput(req.body), req.user) }));
+router.put('/settings', async (req, res) => res.json({ data: await updateSettings(parseSettingsInput(req.body), req.user) }));
 
 // ---- Nhật ký & khôi phục ----
-router.get('/audit', (req, res) => {
+router.get('/audit', async (req, res) => {
   const { entityType, entityId, limit, offset } = req.query;
-  res.json({ data: listAuditLogs({ entityType, entityId: entityId ? Number(entityId) : undefined, limit, offset }) });
+  res.json({ data: await listAuditLogs({ entityType, entityId: entityId ? Number(entityId) : undefined, limit, offset }) });
 });
 
-router.post('/audit/:id/restore', (req, res) => {
-  res.json({ data: restoreFromAudit(parseId(req.params.id), req.user) });
+router.post('/audit/:id/restore', async (req, res) => {
+  res.json({ data: await restoreFromAudit(parseId(req.params.id), req.user) });
 });
 
 export default router;

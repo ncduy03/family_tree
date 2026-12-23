@@ -1,11 +1,4 @@
-import { db } from '../db/index.js';
-
-const stmt = {
-  insert: db.prepare(`
-    INSERT INTO audit_logs (user_id, username, action, entity_type, entity_id, summary, before_json, after_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-  byId: db.prepare('SELECT * FROM audit_logs WHERE id = ?'),
-};
+import { all, get, run } from '../db/index.js';
 
 const json = (v) => (v === undefined || v === null ? null : JSON.stringify(v));
 const parse = (s) => (s ? JSON.parse(s) : null);
@@ -15,16 +8,11 @@ const parse = (s) => (s ? JSON.parse(s) : null);
  * @param {{ user?: {id:number, username:string}|null, action: string, entityType: string,
  *           entityId?: number|null, summary?: string, before?: any, after?: any }} entry
  */
-export function logAudit({ user, action, entityType, entityId = null, summary = null, before, after }) {
-  stmt.insert.run(
-    user?.id ?? null,
-    user?.username ?? 'hệ thống',
-    action,
-    entityType,
-    entityId,
-    summary,
-    json(before),
-    json(after),
+export async function logAudit({ user, action, entityType, entityId = null, summary = null, before, after }) {
+  await run(
+    `INSERT INTO audit_logs (user_id, username, action, entity_type, entity_id, summary, before_json, after_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user?.id ?? null, user?.username ?? 'hệ thống', action, entityType, entityId, summary, json(before), json(after)],
   );
 }
 
@@ -47,7 +35,7 @@ export function toAuditLog(row, { withData = false } = {}) {
   return log;
 }
 
-export function listAuditLogs({ entityType, entityId, limit = 50, offset = 0 } = {}) {
+export async function listAuditLogs({ entityType, entityId, limit = 50, offset = 0 } = {}) {
   const where = [];
   const params = [];
   if (entityType) {
@@ -59,13 +47,15 @@ export function listAuditLogs({ entityType, entityId, limit = 50, offset = 0 } =
     params.push(entityId);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`).get(...params).n;
-  const rows = db
-    .prepare(`SELECT * FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
-    .all(...params, Math.min(Number(limit) || 50, 200), Number(offset) || 0);
+  const total = (await get(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`, params)).n;
+  const rows = await all(`SELECT * FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`, [
+    ...params,
+    Math.min(Number(limit) || 50, 200),
+    Number(offset) || 0,
+  ]);
   return { total, items: rows.map((r) => toAuditLog(r, { withData: true })) };
 }
 
-export function getAuditLog(id) {
-  return toAuditLog(stmt.byId.get(id), { withData: true });
+export async function getAuditLog(id) {
+  return toAuditLog(await get('SELECT * FROM audit_logs WHERE id = ?', [id]), { withData: true });
 }

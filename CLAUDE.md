@@ -13,7 +13,8 @@ Web **gia phả "Dòng họ Nguyễn Công"** (tên lấy từ cài đặt `clan
 ## Stack
 | Phần | Công nghệ |
 |---|---|
-| Backend | Node.js ≥ 22.13 (đang dùng 24), Express 4, SQLite qua **`node:sqlite`** (built-in, KHÔNG dùng better-sqlite3), JWT (`jsonwebtoken`), mật khẩu `crypto.scrypt` |
+| Backend | Node.js ≥ 20 (đang dùng 24), **Express 5**, database qua **`@libsql/client`** (async): file SQLite local hoặc **Turso** (khi có `TURSO_DATABASE_URL`), JWT, mật khẩu `crypto.scrypt` |
+| Deploy | **Vercel** (`vercel.json`, `api/index.js`) + **Turso** — xem `docs/DEPLOY.md`. Repo: https://github.com/ncduy03/family_tree |
 | Frontend | React 18 + Vite 5 + React Router 6, CSS thuần, cây vẽ bằng CSS (không thư viện cây/UI) |
 | Test | `node:test` — `server/test/api.test.js` (e2e API, DB tạm) + `server/test/utils.test.js` (âm lịch) |
 
@@ -49,7 +50,8 @@ family_tree/
 ├── server/
 │   ├── src/
 │   │   ├── index.js · app.js (mount routes, error handler, serve client/dist) · config.js (.env)
-│   │   ├── db/index.js (kết nối, transaction() lồng được bằng SAVEPOINT, migration) · db/migrations/NNN_*.sql · db/seed.js
+│   │   ├── db/index.js (libsql: all/get/run/exec/transaction/ready; migration bảng schema_migrations) · db/migrations/NNN_*.sql
+│   │   ├── db/local-sync.js (node:sqlite đồng bộ, CHỈ cho script seed) · db/seed.js · db/seed-generations.js · db/push-to-turso.js (npm run db:push)
 │   │   ├── middleware/auth.js
 │   │   ├── routes/ auth.js · persons.js · tree.js · admin.js (backup, users, settings, audit) · content.js (settings công khai, proposals, media, posts, fund, events)
 │   │   ├── services/

@@ -1,7 +1,8 @@
 # Cơ sở dữ liệu
 
 SQLite, file mặc định `server/data/family_tree.db` (`DB_PATH`). File tư liệu ở `server/uploads/` (`UPLOADS_DIR`).
-Truy cập qua `node:sqlite` (`DatabaseSync`, đồng bộ). Bật `foreign_keys = ON`, `journal_mode = WAL`.
+Truy cập qua `@libsql/client` (async) — file SQLite local, hoặc **Turso** khi có `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` (xem docs/DEPLOY.md).
+Không dựa vào ON DELETE CASCADE (Turso có thể tắt foreign_keys): xoá thành viên tự dọn quan hệ & tham chiếu trong `personService.deletePersonRows`.
 `transaction(fn)` trong `db/index.js` hỗ trợ lồng nhau (SAVEPOINT).
 
 ## Sơ đồ
@@ -66,7 +67,7 @@ Với `person`, snapshot = `{ person, parentIds, spouseIds, childIds }` → dùn
 Key/value: `clanName`, `origin`, `intro`, `visibility` (public|private), `hideLivingDetails` ('1'/'0'). Mặc định trong `settingsService.js`.
 
 ## Migration
-- `server/src/db/migrations/NNN_mo_ta.sql`, chạy theo thứ tự khi khởi động; phiên bản lưu ở `PRAGMA user_version`.
+- `server/src/db/migrations/NNN_mo_ta.sql`, chạy theo thứ tự khi khởi động (hàm `ready()`); phiên bản đã chạy lưu ở bảng `schema_migrations` (DB cũ dùng `PRAGMA user_version` được chuyển tự động).
 - **Không sửa file đã chạy** — thêm file mới.
 
 | Version | File | Nội dung |

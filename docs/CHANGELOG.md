@@ -2,6 +2,16 @@
 
 Ghi lại mỗi lần thay đổi đáng kể (mới nhất ở trên) để các phiên làm việc sau nắm được bối cảnh.
 
+## [3.0.0] — 2026-12-24 — Chuẩn bị deploy Vercel + Turso
+- Database: chuyển từ `node:sqlite` (đồng bộ) sang **`@libsql/client`** (async) — cùng code chạy file SQLite local
+  hoặc **Turso** (khi có `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`). `db/index.js`: `all/get/run/exec/transaction/ready`,
+  transaction lồng nhau dùng chung qua `AsyncLocalStorage`. Migration theo bảng `schema_migrations` (tự chuyển từ `PRAGMA user_version`).
+- Toàn bộ service, middleware, route chuyển sang async; nâng **Express 5** (tự bắt lỗi async; fallback SPA `/{*splat}`).
+- Xoá thành viên tự dọn quan hệ/tham chiếu (không phụ thuộc ON DELETE CASCADE vì Turso có thể tắt foreign_keys).
+- Script seed chạy trên file local qua `db/local-sync.js` (node:sqlite); `npm run db:push` chép dữ liệu local lên Turso.
+- Vercel: `api/index.js` (export Express app), `vercel.json` (build client, rewrite /api, includeFiles migration). Hướng dẫn: `docs/DEPLOY.md`.
+- Repo GitHub: https://github.com/ncduy03/family_tree
+
 ## [2.9.0] — 2026-12-23 — Tạm ẩn tính năng
 - Thêm cờ tính năng `client/src/config/features.js`; tạm **tắt** Lịch giỗ, Bảng tin, Tư liệu, Sổ quỹ:
   ẩn menu, bỏ route (đường dẫn cũ chuyển về phả đồ), ẩn mục "Tư liệu" ở khung chi tiết và "Kèm tộc ước" ở trang In gia phả.

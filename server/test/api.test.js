@@ -13,7 +13,7 @@ process.env.ADMIN_PASSWORD = 'secret';
 process.env.JWT_SECRET = 'test-secret';
 
 const { createApp } = await import('../src/app.js');
-const { db } = await import('../src/db/index.js');
+const { close: closeDb } = await import('../src/db/index.js');
 
 let server;
 let base;
@@ -48,8 +48,12 @@ before(async () => {
 
 after(() => {
   server.close();
-  db.close();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  closeDb();
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    // Windows có thể chưa nhả khoá file SQLite ngay — thư mục tạm sẽ được hệ điều hành dọn sau
+  }
 });
 
 test('đăng nhập sai / đúng (tài khoản admin tạo từ .env)', async () => {

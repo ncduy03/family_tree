@@ -16,7 +16,9 @@ Trình duyệt ──► React SPA (client/) ──fetch /api/*──► Express
 | Service | `src/services/*.js` | Toàn bộ SQL + nghiệp vụ; mọi thao tác ghi gọi `logAudit()` |
 | DB | `src/db/index.js` | `DatabaseSync`, `transaction()` lồng được (SAVEPOINT), migration theo `user_version` |
 
-`node:sqlite` đồng bộ → lỗi ném trong handler Express 4 được error handler bắt tự động.
+Database qua `@libsql/client` (async; file local hoặc Turso). Service/route đều async — **Express 5** tự chuyển lỗi của handler async tới error handler.
+Transaction: `transaction(fn)` dùng `AsyncLocalStorage`; gọi lồng nhau (duyệt đề xuất → tạo thành viên) dùng chung transaction ngoài.
+Trên Vercel: `api/index.js` export Express app; lần gọi đầu mỗi cold start chạy `ready()` (migration) + tạo admin đầu tiên.
 
 ### Thành viên (`personService.js`)
 - `FIELDS`: bảng ánh xạ camelCase ↔ snake_case — sinh câu INSERT/UPDATE, `toPerson()`.

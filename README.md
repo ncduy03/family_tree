@@ -49,9 +49,13 @@ Bắt buộc đặt `ADMIN_PASSWORD`, `JWT_SECRET` trong `server/.env`. Dữ li�
 ## Hướng dẫn sử dụng
 Xem [docs/FEATURES.md](docs/FEATURES.md) (hướng dẫn nhanh, bảng đối chiếu tính năng).
 
+## Deploy lên Vercel
+Xem [docs/DEPLOY.md](docs/DEPLOY.md) (Vercel + Turso).
+
 ## Tài liệu kỹ thuật
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — kiến trúc, thuật toán phả đồ / âm lịch
 - [docs/API.md](docs/API.md) — REST API & phân quyền
 - [docs/DATABASE.md](docs/DATABASE.md) — cơ sở dữ liệu & migration
+- [docs/DEPLOY.md](docs/DEPLOY.md) — triển khai Vercel + Turso
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) — lịch sử thay đổi
 - [CLAUDE.md](CLAUDE.md) — ghi chú cho AI trợ lý lập trình

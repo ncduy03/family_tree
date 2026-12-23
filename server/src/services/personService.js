@@ -1,4 +1,4 @@
-import { db, transaction } from '../db/index.js';
+import { all, exec, get, run, transaction } from '../db/index.js';
 import { badRequest, notFound } from '../utils/httpError.js';
 import { logAudit, getAuditLog } from './auditService.js';
 
@@ -65,52 +65,48 @@ const toSummary = (p) => ({
   isDeceased: p.isDeceased,
 });
 
-/* ------------------------------ Queries ----------------------------- */
+/* ------------------------------ SQL ----------------------------- */
 
-const stmt = {
-  allPersons: db.prepare('SELECT * FROM persons ORDER BY id'),
-  personById: db.prepare('SELECT * FROM persons WHERE id = ?'),
-  allMarriages: db.prepare('SELECT person1_id, person2_id, ordinal, note FROM marriages'),
-  allParentChild: db.prepare('SELECT parent_id, child_id FROM parent_child'),
-  insertPerson: db.prepare(`INSERT INTO persons (${COLS.join(', ')}) VALUES (${COLS.map(() => '?').join(', ')})`),
-  insertPersonWithId: db.prepare(`
+const SQL = {
+  allPersons: 'SELECT * FROM persons ORDER BY id',
+  personById: 'SELECT * FROM persons WHERE id = ?',
+  allMarriages: 'SELECT person1_id, person2_id, ordinal, note FROM marriages',
+  allParentChild: 'SELECT parent_id, child_id FROM parent_child',
+  insertPerson: `INSERT INTO persons (${COLS.join(', ')}) VALUES (${COLS.map(() => '?').join(', ')})`,
+  insertPersonWithId: `
     INSERT INTO persons (id, ${COLS.join(', ')}, created_at, updated_at)
-    VALUES (?, ${COLS.map(() => '?').join(', ')}, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`),
-  updatePerson: db.prepare(`
-    UPDATE persons SET ${COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`),
-  deletePerson: db.prepare('DELETE FROM persons WHERE id = ?'),
-
-  parentsOf: db.prepare('SELECT parent_id AS id FROM parent_child WHERE child_id = ?'),
-  childrenOf: db.prepare('SELECT child_id AS id FROM parent_child WHERE parent_id = ?'),
+    VALUES (?, ${COLS.map(() => '?').join(', ')}, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+  updatePerson: `UPDATE persons SET ${COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`,
+  parentsOf: 'SELECT parent_id AS id FROM parent_child WHERE child_id = ?',
+  childrenOf: 'SELECT child_id AS id FROM parent_child WHERE parent_id = ?',
   // Sắp theo thứ tự hôn nhân (vợ cả trước), chưa có thứ tự thì để sau
-  spousesOf: db.prepare(`
+  spousesOf: `
     SELECT id FROM (
       SELECT person2_id AS id, ordinal FROM marriages WHERE person1_id = ?
       UNION ALL SELECT person1_id AS id, ordinal FROM marriages WHERE person2_id = ?
-    ) ORDER BY ordinal IS NULL, ordinal, id`),
-  marriagesOf: db.prepare('SELECT person1_id, person2_id, ordinal, note FROM marriages WHERE person1_id = ? OR person2_id = ?'),
-  countParents: db.prepare('SELECT COUNT(*) AS n FROM parent_child WHERE child_id = ?'),
-
-  deleteParentsOf: db.prepare('DELETE FROM parent_child WHERE child_id = ?'),
-  deleteChildrenOf: db.prepare('DELETE FROM parent_child WHERE parent_id = ?'),
-  deleteSpousesOf: db.prepare('DELETE FROM marriages WHERE person1_id = ? OR person2_id = ?'),
-  insertParentChild: db.prepare('INSERT OR IGNORE INTO parent_child (parent_id, child_id) VALUES (?, ?)'),
-  insertMarriage: db.prepare('INSERT OR IGNORE INTO marriages (person1_id, person2_id, ordinal, note) VALUES (?, ?, ?, ?)'),
-
+    ) ORDER BY ordinal IS NULL, ordinal, id`,
+  marriagesOf: 'SELECT person1_id, person2_id, ordinal, note FROM marriages WHERE person1_id = ? OR person2_id = ?',
+  countParents: 'SELECT COUNT(*) AS n FROM parent_child WHERE child_id = ?',
+  insertParentChild: 'INSERT OR IGNORE INTO parent_child (parent_id, child_id) VALUES (?, ?)',
+  insertMarriage: 'INSERT OR IGNORE INTO marriages (person1_id, person2_id, ordinal, note) VALUES (?, ?, ?, ?)',
   // Tổ tiên của 1 người (đệ quy). Nếu kết quả chứa chính người đó => có vòng lặp.
-  ancestorsOf: db.prepare(`
+  ancestorsOf: `
     WITH RECURSIVE anc(id) AS (
       SELECT parent_id FROM parent_child WHERE child_id = ?
       UNION
       SELECT pc.parent_id FROM parent_child pc JOIN anc ON pc.child_id = anc.id
     )
-    SELECT id FROM anc`),
+    SELECT id FROM anc`,
 };
 
 const ids = (rows) => rows.map((r) => r.id);
+const personRow = (id) => get(SQL.personById, [id]);
+const parentIdsOf = async (id) => ids(await all(SQL.parentsOf, [id]));
+const childIdsOf = async (id) => ids(await all(SQL.childrenOf, [id]));
+const spouseIdsOf = async (id) => ids(await all(SQL.spousesOf, [id, id]));
 
-function personExistsOrThrow(id) {
-  const row = stmt.personById.get(id);
+async function personExistsOrThrow(id) {
+  const row = await personRow(id);
   if (!row) throw notFound(`Không tìm thấy thành viên #${id}`);
   return row;
 }
@@ -136,11 +132,12 @@ export function sanitizePerson(p, { viewer, settings }) {
 /* ------------------------------- Read ------------------------------- */
 
 /** Toàn bộ dữ liệu để vẽ cây. */
-export function getTreeData() {
+export async function getTreeData() {
+  const [persons, marriages, parentChild] = await Promise.all([all(SQL.allPersons), all(SQL.allMarriages), all(SQL.allParentChild)]);
   return {
-    persons: stmt.allPersons.all().map(toPerson),
-    marriages: stmt.allMarriages.all().map((m) => ({ person1Id: m.person1_id, person2Id: m.person2_id, ordinal: m.ordinal, note: m.note })),
-    parentChild: stmt.allParentChild.all().map((r) => ({ parentId: r.parent_id, childId: r.child_id })),
+    persons: persons.map(toPerson),
+    marriages: marriages.map((m) => ({ person1Id: m.person1_id, person2Id: m.person2_id, ordinal: m.ordinal, note: m.note })),
+    parentChild: parentChild.map((r) => ({ parentId: r.parent_id, childId: r.child_id })),
   };
 }
 
@@ -159,8 +156,8 @@ export function normalizeText(s) {
  * Danh sách thành viên kèm thông tin quan hệ tóm tắt.
  * @param {{ q?: string, gender?: string }} filters
  */
-export function listPersons({ q, gender } = {}) {
-  const { persons, marriages, parentChild } = getTreeData();
+export async function listPersons({ q, gender } = {}) {
+  const { persons, marriages, parentChild } = await getTreeData();
   const byId = new Map(persons.map((p) => [p.id, p]));
   const parents = new Map();
   const children = new Map();
@@ -177,9 +174,7 @@ export function listPersons({ q, gender } = {}) {
 
   const query = normalizeText(q);
   const matches = (p) =>
-    !query ||
-    normalizeText(p.fullName).includes(query) ||
-    (p.aliasName && normalizeText(p.aliasName).includes(query));
+    !query || normalizeText(p.fullName).includes(query) || (p.aliasName && normalizeText(p.aliasName).includes(query));
   return persons
     .filter(matches)
     .filter((p) => !gender || p.gender === gender)
@@ -191,42 +186,42 @@ export function listPersons({ q, gender } = {}) {
     }));
 }
 
-/** Chi tiết 1 thành viên kèm cha mẹ, vợ/chồng, con cái. */
-export function getPersonDetail(id) {
-  const person = toPerson(personExistsOrThrow(id));
-  const load = (rows) => ids(rows).map((pid) => toSummary(toPerson(stmt.personById.get(pid))));
-  const minfo = marriageInfo(id);
-  return {
-    ...person,
-    parents: load(stmt.parentsOf.all(id)),
-    spouses: load(stmt.spousesOf.all(id, id)).map((sp) => ({
-      ...sp,
-      marriageOrdinal: minfo.get(sp.id)?.ordinal ?? null,
-      marriageNote: minfo.get(sp.id)?.note ?? null,
-    })),
-    children: load(stmt.childrenOf.all(id)),
-  };
-}
-
 /** Map<spouseId, { ordinal, note }> cho các cuộc hôn nhân của 1 người. */
-function marriageInfo(id) {
+async function marriageInfo(id) {
   const m = new Map();
-  for (const r of stmt.marriagesOf.all(id, id)) {
+  for (const r of await all(SQL.marriagesOf, [id, id])) {
     m.set(r.person1_id === id ? r.person2_id : r.person1_id, { ordinal: r.ordinal, note: r.note });
   }
   return m;
 }
 
+/** Chi tiết 1 thành viên kèm cha mẹ, vợ/chồng, con cái. */
+export async function getPersonDetail(id) {
+  const person = toPerson(await personExistsOrThrow(id));
+  const load = async (pids) => (await Promise.all(pids.map(personRow))).filter(Boolean).map((r) => toSummary(toPerson(r)));
+  const [parentIds, spouseIds, childIds, minfo] = await Promise.all([parentIdsOf(id), spouseIdsOf(id), childIdsOf(id), marriageInfo(id)]);
+  return {
+    ...person,
+    parents: await load(parentIds),
+    spouses: (await load(spouseIds)).map((sp) => ({
+      ...sp,
+      marriageOrdinal: minfo.get(sp.id)?.ordinal ?? null,
+      marriageNote: minfo.get(sp.id)?.note ?? null,
+    })),
+    children: await load(childIds),
+  };
+}
+
 /** Ảnh chụp đầy đủ trạng thái 1 người (dùng cho nhật ký & khôi phục). */
-export function getSnapshot(id) {
-  const row = stmt.personById.get(id);
+export async function getSnapshot(id) {
+  const row = await personRow(id);
   if (!row) return null;
   return {
     person: toPerson(row),
-    parentIds: ids(stmt.parentsOf.all(id)),
-    spouseIds: ids(stmt.spousesOf.all(id, id)),
-    childIds: ids(stmt.childrenOf.all(id)),
-    spouseNotes: Object.fromEntries([...marriageInfo(id)].map(([sid, v]) => [sid, v.note])),
+    parentIds: await parentIdsOf(id),
+    spouseIds: await spouseIdsOf(id),
+    childIds: await childIdsOf(id),
+    spouseNotes: Object.fromEntries([...(await marriageInfo(id))].map(([sid, v]) => [sid, v.note])),
   };
 }
 
@@ -236,57 +231,57 @@ export function getSnapshot(id) {
  * Thay thế các quan hệ của 1 người (chỉ những loại được truyền vào).
  * Phải gọi bên trong transaction.
  */
-function replaceRelations(id, { parentIds, spouseIds, childIds, spouseNotes }) {
-  const all = [...(parentIds || []), ...(spouseIds || []), ...(childIds || [])];
-  if (all.includes(id)) throw badRequest('Không thể tạo quan hệ với chính mình');
-  for (const rid of new Set(all)) {
-    if (!stmt.personById.get(rid)) throw badRequest(`Thành viên #${rid} không tồn tại`);
+async function replaceRelations(id, { parentIds, spouseIds, childIds, spouseNotes }) {
+  const rel = [...(parentIds || []), ...(spouseIds || []), ...(childIds || [])];
+  if (rel.includes(id)) throw badRequest('Không thể tạo quan hệ với chính mình');
+  for (const rid of new Set(rel)) {
+    if (!(await personRow(rid))) throw badRequest(`Thành viên #${rid} không tồn tại`);
   }
 
   if (parentIds) {
-    stmt.deleteParentsOf.run(id);
-    for (const pid of parentIds) stmt.insertParentChild.run(pid, id);
+    await run('DELETE FROM parent_child WHERE child_id = ?', [id]);
+    for (const pid of parentIds) await run(SQL.insertParentChild, [pid, id]);
   }
   if (childIds) {
-    stmt.deleteChildrenOf.run(id);
-    for (const cid of childIds) stmt.insertParentChild.run(id, cid);
+    await run('DELETE FROM parent_child WHERE parent_id = ?', [id]);
+    for (const cid of childIds) await run(SQL.insertParentChild, [id, cid]);
   }
   if (spouseIds) {
     // Thứ tự hôn nhân chỉ được đặt khi người này có từ 2 vợ/chồng trở lên (thứ tự trong danh sách gửi lên).
     // Nếu chỉ có 1 (vd sửa từ phía bà vợ hai) thì GIỮ NGUYÊN thứ tự đã lưu, không ghi đè thành 1.
-    const prev = marriageInfo(id);
-    stmt.deleteSpousesOf.run(id, id);
-    spouseIds.forEach((sid, i) => {
+    const prev = await marriageInfo(id);
+    await run('DELETE FROM marriages WHERE person1_id = ? OR person2_id = ?', [id, id]);
+    for (const [i, sid] of spouseIds.entries()) {
       const old = prev.get(sid);
       const ordinal = spouseIds.length >= 2 ? i + 1 : (old?.ordinal ?? null);
       const note = spouseNotes && spouseNotes.has(sid) ? spouseNotes.get(sid) : (old?.note ?? null);
-      stmt.insertMarriage.run(Math.min(id, sid), Math.max(id, sid), ordinal, note);
-    });
+      await run(SQL.insertMarriage, [Math.min(id, sid), Math.max(id, sid), ordinal, note]);
+    }
   } else if (spouseNotes) {
     for (const [sid, note] of spouseNotes) {
-      db.prepare('UPDATE marriages SET note = ? WHERE person1_id = ? AND person2_id = ?').run(note, Math.min(id, sid), Math.max(id, sid));
+      await run('UPDATE marriages SET note = ? WHERE person1_id = ? AND person2_id = ?', [note, Math.min(id, sid), Math.max(id, sid)]);
     }
   }
 
   // ---- Kiểm tra tính hợp lệ sau khi ghi (lỗi => rollback toàn bộ) ----
-  const finalParents = ids(stmt.parentsOf.all(id));
-  const finalChildren = ids(stmt.childrenOf.all(id));
-  const finalSpouses = ids(stmt.spousesOf.all(id, id));
+  const finalParents = await parentIdsOf(id);
+  const finalChildren = await childIdsOf(id);
+  const finalSpouses = await spouseIdsOf(id);
 
   if (finalParents.length > 2) throw badRequest('Mỗi người chỉ có tối đa 2 cha/mẹ');
   for (const cid of finalChildren) {
-    if (stmt.countParents.get(cid).n > 2) {
-      const child = stmt.personById.get(cid);
+    if ((await get(SQL.countParents, [cid])).n > 2) {
+      const child = await personRow(cid);
       throw badRequest(`"${child.full_name}" đã có đủ 2 cha/mẹ`);
     }
   }
-  const overlap = finalSpouses.find((s) => finalParents.includes(s) || finalChildren.includes(s));
-  if (overlap) throw badRequest('Một người không thể vừa là vợ/chồng vừa là cha mẹ/con');
-  const parentAndChild = finalParents.find((p) => finalChildren.includes(p));
-  if (parentAndChild) throw badRequest('Một người không thể vừa là cha mẹ vừa là con');
+  if (finalSpouses.find((s) => finalParents.includes(s) || finalChildren.includes(s))) {
+    throw badRequest('Một người không thể vừa là vợ/chồng vừa là cha mẹ/con');
+  }
+  if (finalParents.find((p) => finalChildren.includes(p))) throw badRequest('Một người không thể vừa là cha mẹ vừa là con');
 
   // Đồ thị trước đó không có vòng, nên nếu có vòng mới thì chắc chắn đi qua `id`.
-  if (ids(stmt.ancestorsOf.all(id)).includes(id)) {
+  if (ids(await all(SQL.ancestorsOf, [id])).includes(id)) {
     throw badRequest('Quan hệ không hợp lệ: tạo thành vòng lặp tổ tiên (một người là tổ tiên của chính mình)');
   }
 }
@@ -296,48 +291,58 @@ function replaceRelations(id, { parentIds, spouseIds, childIds, spouseNotes }) {
  * @param {object|null} user  người thực hiện (để ghi nhật ký)
  * @param {string} [note]     ghi chú thêm vào nhật ký (vd "duyệt đề xuất #3")
  */
-export function createPerson({ person, relations }, user = null, note = '') {
-  const id = transaction(() => {
-    const newId = Number(stmt.insertPerson.run(...personParams(person)).lastInsertRowid);
-    replaceRelations(newId, relations);
-    logAudit({
+export async function createPerson({ person, relations }, user = null, note = '') {
+  const id = await transaction(async () => {
+    const newId = (await run(SQL.insertPerson, personParams(person))).lastInsertRowid;
+    await replaceRelations(newId, relations);
+    await logAudit({
       user,
       action: 'create',
       entityType: 'person',
       entityId: newId,
       summary: `Thêm "${person.fullName}"${note ? ` — ${note}` : ''}`,
-      after: getSnapshot(newId),
+      after: await getSnapshot(newId),
     });
     return newId;
   });
   return getPersonDetail(id);
 }
 
-export function updatePerson(id, { person, relations }, user = null, note = '') {
-  personExistsOrThrow(id);
-  transaction(() => {
-    const before = getSnapshot(id);
-    stmt.updatePerson.run(...personParams(person), id);
-    replaceRelations(id, relations);
-    logAudit({
+export async function updatePerson(id, { person, relations }, user = null, note = '') {
+  await personExistsOrThrow(id);
+  await transaction(async () => {
+    const before = await getSnapshot(id);
+    await run(SQL.updatePerson, [...personParams(person), id]);
+    await replaceRelations(id, relations);
+    await logAudit({
       user,
       action: 'update',
       entityType: 'person',
       entityId: id,
       summary: `Sửa "${person.fullName}"${note ? ` — ${note}` : ''}`,
       before,
-      after: getSnapshot(id),
+      after: await getSnapshot(id),
     });
   });
   return getPersonDetail(id);
 }
 
-export function deletePerson(id, user = null, note = '') {
-  personExistsOrThrow(id);
-  transaction(() => {
-    const before = getSnapshot(id);
-    stmt.deletePerson.run(id); // ON DELETE CASCADE xoá luôn các quan hệ
-    logAudit({
+/** Xoá quan hệ & tham chiếu của 1 người (không dựa vào ON DELETE CASCADE — Turso có thể tắt foreign_keys). */
+async function deletePersonRows(id) {
+  await run('DELETE FROM parent_child WHERE parent_id = ? OR child_id = ?', [id, id]);
+  await run('DELETE FROM marriages WHERE person1_id = ? OR person2_id = ?', [id, id]);
+  await run('UPDATE media SET person_id = NULL WHERE person_id = ?', [id]);
+  await run('UPDATE posts SET person_id = NULL WHERE person_id = ?', [id]);
+  await run('UPDATE users SET person_id = NULL WHERE person_id = ?', [id]);
+  await run('DELETE FROM persons WHERE id = ?', [id]);
+}
+
+export async function deletePerson(id, user = null, note = '') {
+  await personExistsOrThrow(id);
+  await transaction(async () => {
+    const before = await getSnapshot(id);
+    await deletePersonRows(id);
+    await logAudit({
       user,
       action: 'delete',
       entityType: 'person',
@@ -354,40 +359,44 @@ export function deletePerson(id, user = null, note = '') {
  *  - mục update/delete/restore -> đưa thông tin + quan hệ về ảnh chụp `before`
  *    (quan hệ tới người không còn tồn tại sẽ bị bỏ qua).
  */
-export function restoreFromAudit(logId, user) {
-  const log = getAuditLog(logId);
+export async function restoreFromAudit(logId, user) {
+  const log = await getAuditLog(logId);
   if (!log || log.entityType !== 'person') throw badRequest('Mục nhật ký này không thể khôi phục');
 
   if (log.action === 'create') {
     const id = log.entityId;
-    if (!stmt.personById.get(id)) throw badRequest('Thành viên này đã bị xoá trước đó');
-    deletePerson(id, user, `khôi phục: huỷ thao tác thêm (nhật ký #${logId})`);
+    if (!(await personRow(id))) throw badRequest('Thành viên này đã bị xoá trước đó');
+    await deletePerson(id, user, `khôi phục: huỷ thao tác thêm (nhật ký #${logId})`);
     return { deleted: id };
   }
 
   const snap = log.before;
   if (!snap?.person) throw badRequest('Mục nhật ký không có dữ liệu để khôi phục');
   const id = snap.person.id;
-  const exists = (pid) => !!stmt.personById.get(pid);
+  const existing = async (list) => {
+    const out = [];
+    for (const pid of list) if (await personRow(pid)) out.push(pid);
+    return out;
+  };
 
-  transaction(() => {
-    const before = getSnapshot(id);
-    if (before) stmt.updatePerson.run(...personParams(snap.person), id);
-    else stmt.insertPersonWithId.run(id, ...personParams(snap.person), snap.person.createdAt, null);
-    replaceRelations(id, {
-      parentIds: snap.parentIds.filter(exists),
-      spouseIds: snap.spouseIds.filter(exists),
-      childIds: snap.childIds.filter(exists),
+  await transaction(async () => {
+    const before = await getSnapshot(id);
+    if (before) await run(SQL.updatePerson, [...personParams(snap.person), id]);
+    else await run(SQL.insertPersonWithId, [id, ...personParams(snap.person), snap.person.createdAt, null]);
+    await replaceRelations(id, {
+      parentIds: await existing(snap.parentIds),
+      spouseIds: await existing(snap.spouseIds),
+      childIds: await existing(snap.childIds),
       spouseNotes: snap.spouseNotes ? new Map(Object.entries(snap.spouseNotes).map(([k, v]) => [Number(k), v])) : undefined,
     });
-    logAudit({
+    await logAudit({
       user,
       action: 'restore',
       entityType: 'person',
       entityId: id,
       summary: `Khôi phục "${snap.person.fullName}" về trạng thái trước nhật ký #${logId}`,
       before,
-      after: getSnapshot(id),
+      after: await getSnapshot(id),
     });
   });
   return getPersonDetail(id);
@@ -396,19 +405,23 @@ export function restoreFromAudit(logId, user) {
 /* ----------------------------- Import ----------------------------- */
 
 /** Ghi lại toàn bộ persons + quan hệ (dùng trong backupService, đã nằm trong transaction). */
-export function importPersonsRaw(persons, marriages, parentChild) {
-  db.exec('DELETE FROM parent_child; DELETE FROM marriages; DELETE FROM persons;');
-  db.exec("DELETE FROM sqlite_sequence WHERE name = 'persons'");
+export async function importPersonsRaw(persons, marriages, parentChild) {
+  await exec("DELETE FROM parent_child; DELETE FROM marriages; DELETE FROM persons; DELETE FROM sqlite_sequence WHERE name = 'persons';");
   for (const p of persons) {
     if (!Number.isInteger(p.id) || !p.fullName || !String(p.fullName).trim()) {
       throw badRequest(`Bản ghi không hợp lệ trong file: ${JSON.stringify(p).slice(0, 100)}`);
     }
-    stmt.insertPersonWithId.run(p.id, ...personParams({ ...p, fullName: String(p.fullName).trim() }), p.createdAt ?? null, p.updatedAt ?? null);
+    await run(SQL.insertPersonWithId, [
+      p.id,
+      ...personParams({ ...p, fullName: String(p.fullName).trim() }),
+      p.createdAt ?? null,
+      p.updatedAt ?? null,
+    ]);
   }
   for (const m of marriages) {
     const a = Math.min(m.person1Id, m.person2Id);
     const b = Math.max(m.person1Id, m.person2Id);
-    if (a !== b) stmt.insertMarriage.run(a, b, m.ordinal ?? null, m.note ?? null);
+    if (a !== b) await run(SQL.insertMarriage, [a, b, m.ordinal ?? null, m.note ?? null]);
   }
-  for (const r of parentChild) stmt.insertParentChild.run(r.parentId, r.childId);
+  for (const r of parentChild) await run(SQL.insertParentChild, [r.parentId, r.childId]);
 }

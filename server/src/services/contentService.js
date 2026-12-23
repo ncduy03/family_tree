@@ -2,7 +2,7 @@
  * Nội dung dòng họ: bảng tin (posts), sổ quỹ (fund_transactions), sự kiện (events).
  * Ba loại này có cấu trúc CRUD giống nhau nên gom chung một file.
  */
-import { db } from '../db/index.js';
+import { all, exec, get, run } from '../db/index.js';
 import { badRequest, notFound } from '../utils/httpError.js';
 import {
   daysInMonth,
@@ -15,22 +15,17 @@ import {
 } from '../utils/validate.js';
 import { logAudit } from './auditService.js';
 
-const personExists = db.prepare('SELECT 1 FROM persons WHERE id = ?');
+const personExists = async (id) => !!(await get('SELECT 1 AS ok FROM persons WHERE id = ?', [id]));
 
 /* =============================== POSTS =============================== */
 
 export const POST_CATEGORIES = ['news', 'rule', 'teaching', 'honor'];
 const POST_LABELS = { news: 'bảng tin', rule: 'tộc ước', teaching: 'gia huấn', honor: 'bảng vàng' };
 
-const postStmt = {
-  byId: db.prepare(`
-    SELECT po.*, u.display_name, u.username, p.full_name AS person_name FROM posts po
-    LEFT JOIN users u ON u.id = po.author_id
-    LEFT JOIN persons p ON p.id = po.person_id WHERE po.id = ?`),
-  insert: db.prepare('INSERT INTO posts (category, title, content, pinned, person_id, author_id) VALUES (?, ?, ?, ?, ?, ?)'),
-  update: db.prepare(`UPDATE posts SET category = ?, title = ?, content = ?, pinned = ?, person_id = ?, updated_at = datetime('now') WHERE id = ?`),
-  delete: db.prepare('DELETE FROM posts WHERE id = ?'),
-};
+const POST_SELECT = `
+  SELECT po.*, u.display_name, u.username, p.full_name AS person_name FROM posts po
+  LEFT JOIN users u ON u.id = po.author_id
+  LEFT JOIN persons p ON p.id = po.person_id`;
 
 const toPost = (r) =>
   r && {
@@ -45,8 +40,9 @@ const toPost = (r) =>
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+const postById = async (id) => toPost(await get(`${POST_SELECT} WHERE po.id = ?`, [id]));
 
-function parsePost(body = {}) {
+async function parsePost(body = {}) {
   const errors = {};
   const out = {
     category: parseEnum(body.category, 'category', 'Chuyên mục', POST_CATEGORIES, errors, 'news'),
@@ -55,64 +51,60 @@ function parsePost(body = {}) {
     pinned: toBool(body.pinned),
     personId: parseIntField(body.personId, 'personId', 'Thành viên', 1, Number.MAX_SAFE_INTEGER, errors),
   };
-  if (out.personId && !personExists.get(out.personId)) errors.personId = 'Thành viên không tồn tại';
+  if (out.personId && !(await personExists(out.personId))) errors.personId = 'Thành viên không tồn tại';
   throwIfErrors(errors);
   return out;
 }
 
-export function listPosts({ category } = {}) {
-  return db
-    .prepare(`
-      SELECT po.*, u.display_name, u.username, p.full_name AS person_name FROM posts po
-      LEFT JOIN users u ON u.id = po.author_id
-      LEFT JOIN persons p ON p.id = po.person_id
-      ${category ? 'WHERE po.category = ?' : ''}
-      ORDER BY po.pinned DESC, po.id DESC`)
-    .all(...(category ? [category] : []))
-    .map(toPost);
+export async function listPosts({ category } = {}) {
+  const rows = await all(`${POST_SELECT} ${category ? 'WHERE po.category = ?' : ''} ORDER BY po.pinned DESC, po.id DESC`, category ? [category] : []);
+  return rows.map(toPost);
 }
 
-export function createPost(body, user) {
-  const d = parsePost(body);
-  const id = Number(postStmt.insert.run(d.category, d.title, d.content, d.pinned ? 1 : 0, d.personId, user?.id ?? null).lastInsertRowid);
-  const post = toPost(postStmt.byId.get(id));
-  logAudit({ user, action: 'create', entityType: 'post', entityId: id, summary: `Đăng ${POST_LABELS[d.category]} "${d.title}"`, after: post });
+export async function createPost(body, user) {
+  const d = await parsePost(body);
+  const { lastInsertRowid: id } = await run('INSERT INTO posts (category, title, content, pinned, person_id, author_id) VALUES (?, ?, ?, ?, ?, ?)', [
+    d.category,
+    d.title,
+    d.content,
+    d.pinned ? 1 : 0,
+    d.personId,
+    user?.id ?? null,
+  ]);
+  const post = await postById(id);
+  await logAudit({ user, action: 'create', entityType: 'post', entityId: id, summary: `Đăng ${POST_LABELS[d.category]} "${d.title}"`, after: post });
   return post;
 }
 
-export function updatePost(id, body, user) {
-  const before = toPost(postStmt.byId.get(id));
+export async function updatePost(id, body, user) {
+  const before = await postById(id);
   if (!before) throw notFound('Không tìm thấy bài viết');
-  const d = parsePost(body);
-  postStmt.update.run(d.category, d.title, d.content, d.pinned ? 1 : 0, d.personId, id);
-  const after = toPost(postStmt.byId.get(id));
-  logAudit({ user, action: 'update', entityType: 'post', entityId: id, summary: `Sửa ${POST_LABELS[d.category]} "${d.title}"`, before, after });
+  const d = await parsePost(body);
+  await run(`UPDATE posts SET category = ?, title = ?, content = ?, pinned = ?, person_id = ?, updated_at = datetime('now') WHERE id = ?`, [
+    d.category,
+    d.title,
+    d.content,
+    d.pinned ? 1 : 0,
+    d.personId,
+    id,
+  ]);
+  const after = await postById(id);
+  await logAudit({ user, action: 'update', entityType: 'post', entityId: id, summary: `Sửa ${POST_LABELS[d.category]} "${d.title}"`, before, after });
   return after;
 }
 
-export function deletePost(id, user) {
-  const before = toPost(postStmt.byId.get(id));
+export async function deletePost(id, user) {
+  const before = await postById(id);
   if (!before) throw notFound('Không tìm thấy bài viết');
-  postStmt.delete.run(id);
-  logAudit({ user, action: 'delete', entityType: 'post', entityId: id, summary: `Xoá ${POST_LABELS[before.category]} "${before.title}"`, before });
+  await run('DELETE FROM posts WHERE id = ?', [id]);
+  await logAudit({ user, action: 'delete', entityType: 'post', entityId: id, summary: `Xoá ${POST_LABELS[before.category]} "${before.title}"`, before });
 }
 
 /* ================================ FUND =============================== */
 
-const fundStmt = {
-  byId: db.prepare('SELECT * FROM fund_transactions WHERE id = ?'),
-  insert: db.prepare('INSERT INTO fund_transactions (type, amount, date, party, description, created_by) VALUES (?, ?, ?, ?, ?, ?)'),
-  update: db.prepare(`UPDATE fund_transactions SET type = ?, amount = ?, date = ?, party = ?, description = ?, updated_at = datetime('now') WHERE id = ?`),
-  delete: db.prepare('DELETE FROM fund_transactions WHERE id = ?'),
-  totals: db.prepare(`
-    SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount END), 0) AS income,
-           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expense
-    FROM fund_transactions`),
-};
-
 const toFund = (r) =>
   r && { id: r.id, type: r.type, amount: r.amount, date: r.date, party: r.party, description: r.description, createdAt: r.created_at };
-
+const fundById = async (id) => toFund(await get('SELECT * FROM fund_transactions WHERE id = ?', [id]));
 const vnd = (n) => `${Number(n).toLocaleString('vi-VN')} đ`;
 
 function parseFund(body = {}) {
@@ -134,55 +126,52 @@ function parseFund(body = {}) {
   return out;
 }
 
-export function listFund({ year } = {}) {
-  const rows = db
-    .prepare(`SELECT * FROM fund_transactions ${year ? "WHERE substr(date, 1, 4) = ?" : ''} ORDER BY date DESC, id DESC`)
-    .all(...(year ? [String(year)] : []))
-    .map(toFund);
-  const t = fundStmt.totals.get();
-  return { items: rows, totals: { income: t.income, expense: t.expense, balance: t.income - t.expense } };
+export async function listFund({ year } = {}) {
+  const rows = await all(
+    `SELECT * FROM fund_transactions ${year ? 'WHERE substr(date, 1, 4) = ?' : ''} ORDER BY date DESC, id DESC`,
+    year ? [String(year)] : [],
+  );
+  const t = await get(`
+    SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount END), 0) AS income,
+           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expense
+    FROM fund_transactions`);
+  return { items: rows.map(toFund), totals: { income: t.income, expense: t.expense, balance: t.income - t.expense } };
 }
 
-export function createFund(body, user) {
+export async function createFund(body, user) {
   const d = parseFund(body);
-  const id = Number(fundStmt.insert.run(d.type, d.amount, d.date, d.party, d.description, user?.id ?? null).lastInsertRowid);
-  const item = toFund(fundStmt.byId.get(id));
-  logAudit({ user, action: 'create', entityType: 'fund', entityId: id, summary: `${d.type === 'income' ? 'Thu' : 'Chi'} ${vnd(d.amount)}${d.party ? ` — ${d.party}` : ''}`, after: item });
+  const { lastInsertRowid: id } = await run(
+    'INSERT INTO fund_transactions (type, amount, date, party, description, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+    [d.type, d.amount, d.date, d.party, d.description, user?.id ?? null],
+  );
+  const item = await fundById(id);
+  await logAudit({ user, action: 'create', entityType: 'fund', entityId: id, summary: `${d.type === 'income' ? 'Thu' : 'Chi'} ${vnd(d.amount)}${d.party ? ` — ${d.party}` : ''}`, after: item });
   return item;
 }
 
-export function updateFund(id, body, user) {
-  const before = toFund(fundStmt.byId.get(id));
+export async function updateFund(id, body, user) {
+  const before = await fundById(id);
   if (!before) throw notFound('Không tìm thấy khoản thu/chi');
   const d = parseFund(body);
-  fundStmt.update.run(d.type, d.amount, d.date, d.party, d.description, id);
-  const after = toFund(fundStmt.byId.get(id));
-  logAudit({ user, action: 'update', entityType: 'fund', entityId: id, summary: `Sửa khoản ${d.type === 'income' ? 'thu' : 'chi'} ${vnd(d.amount)}`, before, after });
+  await run(
+    `UPDATE fund_transactions SET type = ?, amount = ?, date = ?, party = ?, description = ?, updated_at = datetime('now') WHERE id = ?`,
+    [d.type, d.amount, d.date, d.party, d.description, id],
+  );
+  const after = await fundById(id);
+  await logAudit({ user, action: 'update', entityType: 'fund', entityId: id, summary: `Sửa khoản ${d.type === 'income' ? 'thu' : 'chi'} ${vnd(d.amount)}`, before, after });
   return after;
 }
 
-export function deleteFund(id, user) {
-  const before = toFund(fundStmt.byId.get(id));
+export async function deleteFund(id, user) {
+  const before = await fundById(id);
   if (!before) throw notFound('Không tìm thấy khoản thu/chi');
-  fundStmt.delete.run(id);
-  logAudit({ user, action: 'delete', entityType: 'fund', entityId: id, summary: `Xoá khoản ${before.type === 'income' ? 'thu' : 'chi'} ${vnd(before.amount)}`, before });
+  await run('DELETE FROM fund_transactions WHERE id = ?', [id]);
+  await logAudit({ user, action: 'delete', entityType: 'fund', entityId: id, summary: `Xoá khoản ${before.type === 'income' ? 'thu' : 'chi'} ${vnd(before.amount)}`, before });
 }
 
 /* =============================== EVENTS ============================== */
 
 export const EVENT_TYPES = ['gio_to', 'hop_ho', 'tao_mo', 'other'];
-
-const eventStmt = {
-  all: db.prepare('SELECT * FROM events ORDER BY month, day, id'),
-  byId: db.prepare('SELECT * FROM events WHERE id = ?'),
-  insert: db.prepare(`
-    INSERT INTO events (title, event_type, calendar, day, month, year, location, assignee, description)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-  update: db.prepare(`
-    UPDATE events SET title = ?, event_type = ?, calendar = ?, day = ?, month = ?, year = ?, location = ?,
-      assignee = ?, description = ?, updated_at = datetime('now') WHERE id = ?`),
-  delete: db.prepare('DELETE FROM events WHERE id = ?'),
-};
 
 const toEvent = (r) =>
   r && {
@@ -197,6 +186,7 @@ const toEvent = (r) =>
     assignee: r.assignee,
     description: r.description,
   };
+const eventById = async (id) => toEvent(await get('SELECT * FROM events WHERE id = ?', [id]));
 
 function parseEvent(body = {}) {
   const errors = {};
@@ -223,66 +213,85 @@ function parseEvent(body = {}) {
 
 const eventParams = (d) => [d.title, d.eventType, d.calendar, d.day, d.month, d.year, d.location, d.assignee, d.description];
 
-export const listEvents = () => eventStmt.all.all().map(toEvent);
+export const listEvents = async () => (await all('SELECT * FROM events ORDER BY month, day, id')).map(toEvent);
 
-export function createEvent(body, user) {
+export async function createEvent(body, user) {
   const d = parseEvent(body);
-  const id = Number(eventStmt.insert.run(...eventParams(d)).lastInsertRowid);
-  const ev = toEvent(eventStmt.byId.get(id));
-  logAudit({ user, action: 'create', entityType: 'event', entityId: id, summary: `Thêm sự kiện "${d.title}"`, after: ev });
+  const { lastInsertRowid: id } = await run(
+    `INSERT INTO events (title, event_type, calendar, day, month, year, location, assignee, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    eventParams(d),
+  );
+  const ev = await eventById(id);
+  await logAudit({ user, action: 'create', entityType: 'event', entityId: id, summary: `Thêm sự kiện "${d.title}"`, after: ev });
   return ev;
 }
 
-export function updateEvent(id, body, user) {
-  const before = toEvent(eventStmt.byId.get(id));
+export async function updateEvent(id, body, user) {
+  const before = await eventById(id);
   if (!before) throw notFound('Không tìm thấy sự kiện');
   const d = parseEvent(body);
-  eventStmt.update.run(...eventParams(d), id);
-  const after = toEvent(eventStmt.byId.get(id));
-  logAudit({ user, action: 'update', entityType: 'event', entityId: id, summary: `Sửa sự kiện "${d.title}"`, before, after });
+  await run(
+    `UPDATE events SET title = ?, event_type = ?, calendar = ?, day = ?, month = ?, year = ?, location = ?,
+       assignee = ?, description = ?, updated_at = datetime('now') WHERE id = ?`,
+    [...eventParams(d), id],
+  );
+  const after = await eventById(id);
+  await logAudit({ user, action: 'update', entityType: 'event', entityId: id, summary: `Sửa sự kiện "${d.title}"`, before, after });
   return after;
 }
 
-export function deleteEvent(id, user) {
-  const before = toEvent(eventStmt.byId.get(id));
+export async function deleteEvent(id, user) {
+  const before = await eventById(id);
   if (!before) throw notFound('Không tìm thấy sự kiện');
-  eventStmt.delete.run(id);
-  logAudit({ user, action: 'delete', entityType: 'event', entityId: id, summary: `Xoá sự kiện "${before.title}"`, before });
+  await run('DELETE FROM events WHERE id = ?', [id]);
+  await logAudit({ user, action: 'delete', entityType: 'event', entityId: id, summary: `Xoá sự kiện "${before.title}"`, before });
 }
 
 /* ============================ Backup helpers ========================= */
 
-export function exportContent() {
+export async function exportContent() {
   return {
-    posts: db.prepare('SELECT * FROM posts ORDER BY id').all().map((r) => ({ ...toPost(r), personId: r.person_id })),
-    fund: db.prepare('SELECT * FROM fund_transactions ORDER BY id').all().map(toFund),
-    events: listEvents(),
+    posts: (await all('SELECT * FROM posts ORDER BY id')).map((r) => ({ ...toPost(r), personId: r.person_id })),
+    fund: (await all('SELECT * FROM fund_transactions ORDER BY id')).map(toFund),
+    events: await listEvents(),
   };
 }
 
 /** Ghi đè posts/fund/events từ file sao lưu (gọi trong transaction). Thiếu mục nào thì giữ nguyên mục đó. */
-export function importContent({ posts, fund, events }) {
+export async function importContent({ posts, fund, events }) {
   if (Array.isArray(posts)) {
-    db.exec("DELETE FROM posts; DELETE FROM sqlite_sequence WHERE name = 'posts';");
-    const ins = db.prepare('INSERT INTO posts (id, category, title, content, pinned, person_id, created_at) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime(\'now\')))');
+    await exec("DELETE FROM posts; DELETE FROM sqlite_sequence WHERE name = 'posts';");
     for (const p of posts) {
       if (!POST_CATEGORIES.includes(p.category) || !p.title) throw badRequest('Bài viết không hợp lệ trong file sao lưu');
-      const pid = p.personId && personExists.get(p.personId) ? p.personId : null;
-      ins.run(p.id, p.category, p.title, p.content ?? null, p.pinned ? 1 : 0, pid, p.createdAt ?? null);
+      const pid = p.personId && (await personExists(p.personId)) ? p.personId : null;
+      await run(
+        "INSERT INTO posts (id, category, title, content, pinned, person_id, created_at) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))",
+        [p.id, p.category, p.title, p.content ?? null, p.pinned ? 1 : 0, pid, p.createdAt ?? null],
+      );
     }
   }
   if (Array.isArray(fund)) {
-    db.exec("DELETE FROM fund_transactions; DELETE FROM sqlite_sequence WHERE name = 'fund_transactions';");
-    const ins = db.prepare('INSERT INTO fund_transactions (id, type, amount, date, party, description) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const f of fund) ins.run(f.id, f.type, f.amount, f.date, f.party ?? null, f.description ?? null);
+    await exec("DELETE FROM fund_transactions; DELETE FROM sqlite_sequence WHERE name = 'fund_transactions';");
+    for (const f of fund) {
+      await run('INSERT INTO fund_transactions (id, type, amount, date, party, description) VALUES (?, ?, ?, ?, ?, ?)', [
+        f.id,
+        f.type,
+        f.amount,
+        f.date,
+        f.party ?? null,
+        f.description ?? null,
+      ]);
+    }
   }
   if (Array.isArray(events)) {
-    db.exec("DELETE FROM events; DELETE FROM sqlite_sequence WHERE name = 'events';");
-    const ins = db.prepare(`
-      INSERT INTO events (id, title, event_type, calendar, day, month, year, location, assignee, description)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    await exec("DELETE FROM events; DELETE FROM sqlite_sequence WHERE name = 'events';");
     for (const e of events) {
-      ins.run(e.id, e.title, e.eventType ?? 'other', e.calendar ?? 'lunar', e.day, e.month, e.year ?? null, e.location ?? null, e.assignee ?? null, e.description ?? null);
+      await run(
+        `INSERT INTO events (id, title, event_type, calendar, day, month, year, location, assignee, description)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [e.id, e.title, e.eventType ?? 'other', e.calendar ?? 'lunar', e.day, e.month, e.year ?? null, e.location ?? null, e.assignee ?? null, e.description ?? null],
+      );
     }
   }
 }

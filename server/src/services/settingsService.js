@@ -1,4 +1,4 @@
-import { db } from '../db/index.js';
+import { all, run } from '../db/index.js';
 import { parseEnum, parseText, throwIfErrors, toBool } from '../utils/validate.js';
 import { logAudit } from './auditService.js';
 
@@ -11,14 +11,9 @@ const DEFAULTS = {
   hideLivingDetails: true, // che ngày/tháng sinh, ghi chú của người còn sống với khách chưa đăng nhập
 };
 
-const stmt = {
-  all: db.prepare('SELECT key, value FROM settings'),
-  upsert: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
-};
-
-export function getSettings() {
+export async function getSettings() {
   const result = { ...DEFAULTS };
-  for (const { key, value } of stmt.all.all()) {
+  for (const { key, value } of await all('SELECT key, value FROM settings')) {
     if (!(key in DEFAULTS)) continue;
     result[key] = typeof DEFAULTS[key] === 'boolean' ? value === '1' : value;
   }
@@ -37,12 +32,15 @@ export function parseSettingsInput(body = {}) {
   return out;
 }
 
-export function updateSettings(values, user) {
-  const before = getSettings();
+export async function updateSettings(values, user) {
+  const before = await getSettings();
   for (const [k, v] of Object.entries(values)) {
-    stmt.upsert.run(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
+    await run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
+      k,
+      typeof v === 'boolean' ? (v ? '1' : '0') : String(v),
+    ]);
   }
-  const after = getSettings();
-  logAudit({ user, action: 'update', entityType: 'settings', summary: 'Cập nhật cài đặt chung', before, after });
+  const after = await getSettings();
+  await logAudit({ user, action: 'update', entityType: 'settings', summary: 'Cập nhật cài đặt chung', before, after });
   return after;
 }

@@ -22,6 +22,9 @@ export const config = {
   jwtSecret: env.JWT_SECRET || 'dev-secret-change-me',
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
   dbPath: path.resolve(SERVER_ROOT, env.DB_PATH || './data/family_tree.db'),
+  // Có TURSO_DATABASE_URL -> dùng Turso (cloud, cho Vercel); không có -> file SQLite local (dbPath)
+  tursoUrl: env.TURSO_DATABASE_URL || '',
+  tursoToken: env.TURSO_AUTH_TOKEN || '',
   uploadsDir: path.resolve(SERVER_ROOT, env.UPLOADS_DIR || './uploads'),
   maxUploadMb: Number(env.MAX_UPLOAD_MB) || 15,
   clientDist: path.resolve(SERVER_ROOT, '../client/dist'),
