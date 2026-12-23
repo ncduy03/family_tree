@@ -2,6 +2,20 @@
 
 > Đọc file này TRƯỚC khi sửa code. Chi tiết nằm trong `docs/`. Sau mỗi thay đổi lớn: cập nhật `docs/CHANGELOG.md` + doc liên quan.
 
+## Trạng thái hiện tại & việc tiếp theo (cập nhật 2026-12-23, cuối phiên)
+- **Đang chạy production:** https://familytree-green.vercel.app (Vercel project `family_tree`, database Turso).
+  Dữ liệu: **129 người, 20 đời** (dữ liệu mẫu, thủy tổ Nguyễn Công Thịnh).
+- **GitHub:** https://github.com/ncduy03/family_tree (repo CÔNG KHAI — không ghi ID/token/đường dẫn bí mật vào repo), nhánh `main` — push = Vercel tự deploy.
+- Deploy lại / đổi biến môi trường: qua Vercel dashboard, hoặc Vercel CLI/API (deploy từ git, **KHÔNG** `vercel deploy` từ thư mục local
+  vì có thể upload `server/.env` chứa token). Chi tiết vận hành riêng tư lưu ngoài repo (bộ nhớ của trợ lý trên máy người dùng).
+- **Cài đặt Vercel đúng:** Root Directory TRỐNG, Framework Other, Node 22.x. Env: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `JWT_SECRET`, `NODE_ENV`.
+- **Token Turso:** nằm trong `server/.env` (gitignored) và env Vercel. Đổi token: cập nhật CẢ HAI rồi redeploy. Người dùng đã từng bấm
+  "Invalidate all tokens" làm web lỗi 500 → nhắc: tạo token mới & cập nhật Vercel TRƯỚC, rồi mới thu hồi token cũ.
+- `server/.env` có token → `npm run dev` local đọc/ghi THẲNG dữ liệu production. Thêm `#` trước `TURSO_AUTH_TOKEN` để dùng file local.
+- **Việc người dùng cần làm / có thể làm tiếp:** đổi mật khẩu `admin` (mặc định `admin123`) nếu chưa đổi; nhập dữ liệu thật thay dữ liệu mẫu;
+  4 tính năng đang tạm tắt (Lịch giỗ, Bảng tin, Tư liệu, Sổ quỹ — `client/src/config/features.js`); Tư liệu cần kho lưu trữ ngoài (Vercel Blob) mới chạy trên Vercel.
+- **Kiểm thử UI:** `playwright-core` + Edge (`channel: 'msedge'`) cài trong thư mục scratchpad của phiên (không nằm trong dự án) — cài lại khi cần.
+
 ## Dự án là gì
 Web **gia phả "Dòng họ Nguyễn Công"** (tên lấy từ cài đặt `clanName`, UI tiếng Việt), tham khảo tính năng của caygiapha.com. Gồm:
 - **Phả đồ** `/` — cây nhiều đời (kéo/zoom, thu gọn, ô "Số đời" mặc định 3 + Mở/Đóng toàn bộ, tìm kiếm không dấu, ô "Hiển thị từ" = xem theo nhánh `?root=id`,
@@ -18,7 +32,7 @@ Web **gia phả "Dòng họ Nguyễn Công"** (tên lấy từ cài đặt `clan
 | Frontend | React 18 + Vite 5 + React Router 6, CSS thuần, cây vẽ bằng CSS (không thư viện cây/UI) |
 | Test | `node:test` — `server/test/api.test.js` (e2e API, DB tạm) + `server/test/utils.test.js` (âm lịch) |
 
-ESM ở cả 2 phần. Không TypeScript. Chỉ 2 dependency runtime phía server: `express`, `jsonwebtoken`.
+ESM ở cả 2 phần (root `package.json` cũng `"type": "module"`). Không TypeScript. Dependency runtime phía server: `express` (v5), `jsonwebtoken`, `@libsql/client`.
 
 ## Lệnh (chạy ở thư mục gốc `family_tree/`)
 ```bash
