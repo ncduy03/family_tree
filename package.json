@@ -1,0 +1,21 @@
+{
+  "name": "family-tree",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web cây gia phả dòng họ — React (client/) + Express/SQLite (server/)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n server,client -c red,blue \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "seed": "npm --prefix server run seed",
+    "seed:force": "npm --prefix server run seed:force",
+    "seed:generations": "npm --prefix server run seed:generations",
+    "test": "npm --prefix server test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

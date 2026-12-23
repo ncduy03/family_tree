@@ -1,0 +1,345 @@
+/* ================= Phả đồ: hàng theo đời + thẻ ngang =================
+   Bố cục: <ul>/<li> lồng nhau chỉ để XẾP VỊ TRÍ (flex). Đường nối KHÔNG vẽ bằng CSS
+   mà bằng SVG (FamilyTree.jsx đo vị trí thẻ rồi vẽ), để mũi tên chỉ đúng vào người con
+   cùng huyết thống thay vì giữa cặp vợ chồng.
+   Mọi thẻ cao bằng nhau (--card-h) nên mỗi đời nằm trên một hàng ngang thẳng tắp;
+   độ rộng thẻ (--card-w) = tên dài nhất đang hiển thị (đo bằng JS), tên không bao giờ xuống dòng. */
+.tree {
+  --card-h: 86px; /* ảnh + họ tên + năm sinh–mất */
+  --gen-gap: 46px; /* khoảng cách dọc giữa 2 đời — chỗ cho đường nối */
+  --sib-gap: 20px; /* khoảng cách giữa 2 thẻ anh em = 2 × 20px */
+  position: relative;
+  z-index: 1;
+  padding: 12px 24px; /* cột nhãn "Đời" được chừa trong fit() — FamilyTree.jsx LABEL_GUTTER */
+}
+.tree ul {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--gen-gap) 0 0;
+  list-style: none;
+}
+.tree li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--sib-gap);
+}
+.tree > ul {
+  padding-top: 0;
+  gap: 96px;
+}
+
+/* SVG đường nối nằm trong cùng hệ toạ độ với cây */
+.tree-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 0;
+}
+.tree-lines path {
+  fill: none;
+  stroke: var(--line-tree);
+  stroke-width: 1.5;
+}
+.tree-lines .arrow {
+  fill: var(--line-tree);
+}
+
+/* Dải nền theo đời + nhãn ở lề phải (nằm ở khung nhìn, đi theo khi kéo/zoom) */
+.gen-bands {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.gen-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(184, 137, 59, 0.18);
+}
+.gen-band.odd {
+  background: rgba(245, 234, 216, 0.55);
+}
+.gen-band.even {
+  background: transparent;
+}
+.gen-label.tight {
+  font-size: 0.66rem;
+  padding: 0 7px;
+  line-height: 1.35;
+  box-shadow: none;
+}
+.gen-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+.gen-label {
+  position: absolute;
+  transform: translateY(-50%);
+  box-shadow: var(--shadow);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+  transition: right 0.2s;
+}
+
+/* ================= Cặp vợ chồng: thẻ — gạch nối — thẻ ================= */
+.couple {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.couple-link {
+  width: 32px; /* gạch nối vợ chồng — cũng là khoảng cách giữa 2 thẻ vợ chồng */
+  height: 0;
+  border-top: 1.5px solid var(--primary);
+  flex-shrink: 0;
+}
+
+/* Nút thu gọn nằm đúng điểm xuất phát của đường nối xuống con:
+   giữa gạch nối vợ chồng (nếu có vợ/chồng), hoặc giữa thẻ. */
+.toggle-btn {
+  left: 50%;
+}
+.couple.with-spouse > .toggle-btn {
+  left: calc(var(--card-w, 190px) + 16px);
+}
+.toggle-btn {
+  position: absolute;
+  bottom: -10px;
+  transform: translateX(-50%);
+  z-index: 3;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.toggle-btn:hover {
+  background: var(--primary);
+  color: #fff3dc;
+}
+
+/* ================= Thẻ thành viên (dọc: ảnh trên, chữ dưới) ================= */
+.person-card {
+  position: relative;
+  width: var(--card-w, 190px);
+  height: var(--card-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--unknown);
+  border-radius: 6px;
+  background: var(--unknown-soft);
+  font: inherit;
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: box-shadow 0.15s, transform 0.15s;
+  overflow: hidden;
+}
+.person-card.gender-male {
+  background: var(--male-bg);
+  border-color: var(--male-line);
+  border-top-color: var(--male);
+}
+.person-card.gender-female {
+  background: var(--female-bg);
+  border-color: var(--female-line);
+  border-top-color: var(--female);
+}
+/* Dâu / rể: viền nét đứt */
+.person-card.is-spouse {
+  border-style: dashed;
+  border-top-style: solid;
+}
+/* Đã mất: dải đen chéo ở góc phải trên */
+.person-card.deceased::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  width: 34px;
+  height: 34px;
+  /* dải đen chéo (như băng tang) vắt qua góc, chừa lại đỉnh góc nhỏ; viền ngà mảnh 2 bên để nổi trên mọi nền thẻ */
+  background: linear-gradient(
+    225deg,
+    transparent 0 16%,
+    rgba(255, 252, 246, 0.9) 16% 20%,
+    #1a0f0d 20% 42%,
+    rgba(255, 252, 246, 0.9) 42% 46%,
+    transparent 46%
+  );
+}
+.person-card:hover {
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-1px);
+  z-index: 2;
+}
+.person-card.is-ref {
+  opacity: 0.7;
+  border-style: dashed;
+}
+/* Chỉ viền vàng cho thẻ đang được chọn xem chi tiết (không làm nổi bật thẻ "bản thân") */
+.person-card.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.person-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.person-card.highlighted {
+  animation: pulse 0.8s ease-in-out 3;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(184, 137, 59, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(184, 137, 59, 0);
+  }
+}
+
+.person-card .avatar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  font-size: 0.95rem;
+  margin: 0;
+}
+.person-card .avatar-img {
+  width: 34px;
+  height: 34px;
+}
+.pc-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.25;
+}
+.pc-text > span {
+  white-space: nowrap; /* họ tên không bao giờ xuống dòng */
+  align-self: center; /* rộng đúng bằng chữ -> JS đo được độ rộng thật */
+}
+.person-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.person-years {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pc-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+.pc-sub.note {
+  color: var(--muted);
+  font-weight: 500;
+}
+.person-card.deceased .avatar-initial {
+  filter: grayscale(0.5);
+}
+
+/* Một người nhiều vợ/chồng: số thứ tự ①② ở góc trái trên — thẻ vợ (số của bà) và thẻ con (số của mẹ) */
+.pc-badge {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 1rem;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--primary);
+}
+.pc-badge.child {
+  color: var(--muted);
+}
+
+/* Ảnh mặc định: chữ cái đầu của tên trong vòng tròn (dùng cả ở thẻ, khung chi tiết, form) */
+.avatar-initial {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  background: var(--surface);
+  color: var(--primary);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.gender-male > .avatar-initial,
+.gender-male .detail-avatar.avatar-initial {
+  color: var(--male);
+}
+.gender-female > .avatar-initial,
+.gender-female .detail-avatar.avatar-initial {
+  color: var(--female);
+}
+
+/* Chú thích */
+.legend-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 11px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+}
+.legend-swatch.male {
+  background: var(--male-bg);
+  border-top: 3px solid var(--male);
+}
+.legend-swatch.female {
+  background: var(--female-bg);
+  border-top: 3px solid var(--female);
+}
+.legend-swatch.spouse {
+  border: 1px dashed var(--muted);
+  background: transparent;
+}
+.legend-swatch.dead {
+  background: linear-gradient(225deg, var(--unknown-soft) 0 18%, #1a0f0d 18% 52%, var(--unknown-soft) 52%);
+}
+.legend-link {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 1.5px solid var(--primary);
+}

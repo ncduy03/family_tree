@@ -1,0 +1,23 @@
+{
+  "name": "family-tree-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API backend cho web cây gia phả (Express + SQLite qua node:sqlite)",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/index.js",
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "seed": "node --disable-warning=ExperimentalWarning src/db/seed.js",
+    "seed:force": "node --disable-warning=ExperimentalWarning src/db/seed.js --force",
+    "seed:generations": "node --disable-warning=ExperimentalWarning src/db/seed-generations.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
