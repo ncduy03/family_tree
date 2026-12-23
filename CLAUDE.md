@@ -14,7 +14,7 @@ Web **gia phả "Dòng họ Nguyễn Công"** (tên lấy từ cài đặt `clan
 | Phần | Công nghệ |
 |---|---|
 | Backend | Node.js ≥ 20 (đang dùng 24), **Express 5**, database qua **`@libsql/client`** (async): file SQLite local hoặc **Turso** (khi có `TURSO_DATABASE_URL`), JWT, mật khẩu `crypto.scrypt` |
-| Deploy | **Vercel** (`vercel.json`, `api/index.js`) + **Turso** — xem `docs/DEPLOY.md`. Repo: https://github.com/ncduy03/family_tree |
+| Deploy | **Vercel** (`vercel.json`, `api/index.js`) + **Turso** — xem `docs/DEPLOY.md`. Repo: https://github.com/ncduy03/family_tree · Web: https://familytree-green.vercel.app (push `main` = tự deploy). `server/.env` có token Turso → `npm run dev` local đọc/ghi DỮ LIỆU THẬT trên Turso (comment `TURSO_AUTH_TOKEN` để dùng file local) |
 | Frontend | React 18 + Vite 5 + React Router 6, CSS thuần, cây vẽ bằng CSS (không thư viện cây/UI) |
 | Test | `node:test` — `server/test/api.test.js` (e2e API, DB tạm) + `server/test/utils.test.js` (âm lịch) |
 

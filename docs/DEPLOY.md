@@ -1,5 +1,9 @@
 # Triển khai lên Vercel + Turso
 
+**Đang chạy:** https://familytree-green.vercel.app (Vercel project `family_tree`, team `ncduy`;
+Turso DB `familytree-ncduy03`, vùng aws-ap-southeast-1). Mỗi lần push nhánh `main` Vercel tự deploy lại.
+Cài đặt project đúng: Root Directory **trống**, Framework **Other**, Node **22.x** (đã chỉnh 2026-12-23).
+
 Vercel chạy server dạng serverless (ổ đĩa chỉ đọc, mất dữ liệu sau mỗi lần khởi động) nên database dùng
 **Turso** — SQLite trên cloud, tương thích hoàn toàn với SQL của dự án. Cùng một bộ code:
 - Không có `TURSO_DATABASE_URL` → dùng file SQLite local (`server/data/family_tree.db`).
